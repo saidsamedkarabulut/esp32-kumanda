@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111c2a">
+<title>ESP32 Bluetooth Kumanda</title>
+<style>
+  *{box-sizing:border-box}
+  :root{color-scheme:dark;--bg:#101925;--panel:#182638;--line:#314658;--ink:#f4f8fb;--muted:#9db3c2;--accent:#56dcc3;--danger:#ff7977}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100dvh;display:flex;justify-content:center}
+  main{width:min(100%,480px);padding:24px 20px max(24px,env(safe-area-inset-bottom));}
+  header{display:flex;align-items:center;gap:13px;margin:0 0 22px;}
+  .mark{display:grid;place-items:center;width:46px;height:46px;background:#22394a;border:1px solid var(--line);border-radius:14px;color:var(--accent);flex-shrink:0}
+  h1{font-size:1.38rem;line-height:1.2;margin:0;font-weight:700;letter-spacing:-.02em}
+  .subtitle{color:var(--muted);font-size:.88rem;margin:4px 0 0}
+  .connection,.drive,.speed{background:var(--panel);border:1px solid var(--line);border-radius:17px;padding:17px;margin-bottom:14px}
+  .state{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+  .status{display:flex;align-items:center;gap:9px;font-weight:650}.dot{width:9px;height:9px;border-radius:50%;background:#9db3c2}.dot.ok{background:var(--accent);box-shadow:0 0 12px #56dcc366}
+  button{font:inherit;font-weight:650;cursor:pointer;color:var(--ink);border:1px solid var(--line);border-radius:12px;background:#263b4c;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  button:focus-visible,input:focus-visible{outline:3px solid #b9f9ec;outline-offset:3px}
+  button:disabled{opacity:.43;cursor:not-allowed}
+  #connect{width:100%;min-height:46px;background:var(--accent);border-color:transparent;color:#092b29}
+  #connect.disconnect{background:#23394b;border:1px solid var(--line);color:var(--ink)}
+  #message{margin:11px 0 0;color:var(--muted);font-size:.88rem;min-height:1.3em}
+  #message.error{color:#ffaeab}
+  .section{font-size:.95rem;font-weight:700;margin:0;display:flex;justify-content:space-between;align-items:center}
+  .readout{font-size:.82rem;color:var(--muted);font-weight:500}
+  .pad{width:min(100%,318px);margin:16px auto 10px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;touch-action:none;user-select:none;-webkit-user-select:none}
+  .pad button{min-height:74px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;touch-action:none;user-select:none}
+  .pad button svg{width:29px;height:29px;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round;fill:none}
+  .pad button span{font-size:.76rem;font-weight:600}
+  .pad .active{background:var(--accent);color:#102724;border-color:var(--accent);transform:scale(.97)}
+  #forward{grid-column:2;grid-row:1} #left{grid-column:1;grid-row:2} #stop{grid-column:2;grid-row:2;background:#612f38;border-color:#9b4f55;color:#ffdfdf} #right{grid-column:3;grid-row:2} #back{grid-column:2;grid-row:3}
+  .hint{text-align:center;color:var(--muted);font-size:.82rem;margin:8px 0 0}
+  #speed{width:100%;accent-color:var(--accent);height:38px;margin:5px 0 0}
+  output{color:var(--accent);font-variant-numeric:tabular-nums}
+  .marks{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted)}
+  footer{font-size:.82rem;color:var(--muted);line-height:1.5;text-align:center;padding:2px 6px 0}
+  @media(max-width:350px){main{padding:16px 10px}.pad button{min-height:64px}.connection,.drive,.speed{padding:12px}}
+  @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="mark" aria-hidden="true"><svg width="27" height="27" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20l7-6L5 6m7-4 7 6L5 18"/></svg></div><div><h1>ESP32 Bluetooth Kumanda</h1><p class="subtitle">Grup 10 · Bluetooth kontrollü araç</p></div></header>
+<section class="connection" aria-label="Bağlantı">
+<div class="state"><div class="status"><span class="dot" id="dot"></span><span id="status" role="status">Bağlı değil</span></div><span class="readout">BLE</span></div>
+<button id="connect" type="button">Bluetooth'a bağlan</button>
+<p id="message" aria-live="polite">Bluetooth'u aç, ESP32_GRUP10 cihazını seç.</p>
+</section>
+<section class="drive" aria-label="Sürüş yönü">
+<h2 class="section">Sürüş <span class="readout" id="motion">Duruş</span></h2>
+<div class="pad">
+<button id="forward" data-cmd="F" disabled aria-label="İleri" type="button"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg><span>İleri</span></button>
+<button id="left" data-cmd="L" disabled aria-label="Sol" type="button"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg><span>Sol</span></button>
+<button id="stop" disabled aria-label="Dur" type="button"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg><span>Dur</span></button>
+<button id="right" data-cmd="R" disabled aria-label="Sağ" type="button"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg><span>Sağ</span></button>
+<button id="back" data-cmd="B" disabled aria-label="Geri" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6"/></svg><span>Geri</span></button>
+</div>
+<p class="hint">Basılı tutarak sür, bırakarak durdur. <br>Bilgisayarda WASD veya yön tuşları.</p>
+</section>
+<section class="speed"><h2 class="section"><label for="speed">Motor gücü (PWM)</label><output id="percent" for="speed">%65</output></h2><input type="range" id="speed" min="0" max="100" value="65" step="5" disabled><div class="marks"><span>%0</span><span>%100</span></div></section>
+<footer>Sıradaki sürücü için bağlantıyı kes. Android Chrome veya Windows Chrome/Edge kullan. iPhone Safari desteklenmez.</footer>
+</main>
+<script>
+"use strict";
+const SERVICE = "729f0001-63d2-4e91-a9df-38ad11c01710";
+const COMMAND = "729f0002-63d2-4e91-a9df-38ad11c01710";
+const $ = id => document.getElementById(id);
+const controls = [...document.querySelectorAll("[data-cmd]"), $("stop"), $("speed")];
+const names = { F:"İleri", B:"Geri", L:"Sol", R:"Sağ", S:"Duruş" };
+let device = null, characteristic = null, connecting = false;
+let direction = "S", activePointer = null, activeKey = null;
+let pending = null, writing = false, generation = 0;
+
+function message(text, error = false) {
+  $("message").textContent = text;
+  $("message").classList.toggle("error", error);
+}
+function setConnected(connected) {
+  $("dot").classList.toggle("ok", connected);
+  $("status").textContent = connected ? "ESP32 bağlı" : "Bağlı değil";
+  $("connect").textContent = connected ? "Bağlantıyı kes" : "Bluetooth'a bağlan";
+  $("connect").classList.toggle("disconnect", connected);
+  controls.forEach(element => { element.disabled = !connected; });
+}
+function speedByte() { return Math.round(Number($("speed").value)*255/100); }
+function displayMotion() {
+  $("motion").textContent = names[direction];
+  document.querySelectorAll("[data-cmd]").forEach(b => {
+    b.classList.toggle("active", b.dataset.cmd === direction);
+  });
+}
+function enqueue(cmd) {
+  if (!characteristic || !device?.gatt?.connected) return;
+  pending = Uint8Array.of(cmd.charCodeAt(0), cmd === "S" ? 0 : speedByte());
+  void pump();
+}
+async function pump() {
+  if (writing || !characteristic) return;
+  writing = true;
+  const session = generation;
+  const target = characteristic;
+  try {
+    while (pending && session === generation && target === characteristic) {
+      const frame = pending;
+      pending = null;
+      if (typeof target.writeValueWithResponse === "function") await target.writeValueWithResponse(frame);
+      else await target.writeValue(frame);
+    }
+  } catch (e) {
+    if (session === generation) {
+      clearConnection("Komut gönderilemedi. Yeniden bağlanmayı dene.", true);
+      if (device?.gatt?.connected) device.gatt.disconnect();
+    }
+  } finally {
+    writing = false;
+    if (pending && characteristic) void pump();
+  }
+}
+function move(cmd) {
+  if (!characteristic) return;
+  direction = cmd;
+  displayMotion();
+  enqueue(cmd);
+}
+function halt() {
+  activePointer = null;
+  activeKey = null;
+  move("S");
+}
+function clearConnection(note, error = false) {
+  generation++;
+  characteristic = null;
+  pending = null;
+  direction = "S";
+  activePointer = activeKey = null;
+  displayMotion();
+  setConnected(false);
+  message(note, error);
+}
+async function connect() {
+  if (connecting) return;
+  if (characteristic) {
+    halt();
+    const old = device;
+    clearConnection("Bağlantı bırakıldı. Sıradaki cihaz bağlanabilir.");
+    if (old?.gatt?.connected) old.gatt.disconnect();
+    return;
+  }
+  if (!window.isSecureContext || !navigator.bluetooth) {
+    message("Bu tarayıcı Web Bluetooth'u desteklemiyor. Android'de Chrome veya bilgisayarda Chrome/Edge ile HTTPS bağlantısını aç.", true);
+    return;
+  }
+  connecting = true;
+  $("connect").disabled = true;
+  message("Cihaz seçimini bekliyor…");
+  try {
+    if (device) device.removeEventListener("gattserverdisconnected", disconnected);
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{services: [SERVICE]}, {name: "ESP32_GRUP10"}],
+      optionalServices: [SERVICE]
+    });
+    device.addEventListener("gattserverdisconnected", disconnected);
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    const target = await service.getCharacteristic(COMMAND);
+    if (!device.gatt.connected) throw new Error("Bağlantı kesildi.");
+    generation++;
+    characteristic = target;
+    direction = "S";
+    setConnected(true);
+    displayMotion();
+    enqueue("S");
+    message("Bağlantı kuruldu. Aracı kullanabilirsin.");
+  } catch (e) {
+    if (device?.gatt?.connected) device.gatt.disconnect();
+    const canceled = e?.name === "NotFoundError";
+    clearConnection(canceled ? "Cihaz seçilmedi. Tekrar dene." : "Bağlanılamadı. Araç başka bir cihaza bağlı olmadığından ve BLE kodunun yüklü olduğundan emin ol.", !canceled);
+  } finally {
+    connecting = false;
+    $("connect").disabled = false;
+  }
+}
+function disconnected() {
+  const intentional = !characteristic && !connecting;
+  clearConnection(intentional ? "Bağlantı bırakıldı. Sıradaki cihaz bağlanabilir." : "Bluetooth bağlantısı kesildi. Yeniden bağlanabilirsin.");
+}
+$("connect").addEventListener("click", connect);
+document.querySelectorAll("[data-cmd]").forEach(button => {
+  button.addEventListener("pointerdown", e => {
+    if (!characteristic || activePointer !== null) return;
+    e.preventDefault();
+    activeKey = null;
+    activePointer = e.pointerId;
+    button.setPointerCapture(e.pointerId);
+    move(button.dataset.cmd);
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    button.addEventListener(name, e => { if (activePointer === e.pointerId) halt(); });
+  }
+  button.addEventListener("contextmenu", e => e.preventDefault());
+});
+$("stop").addEventListener("pointerdown", halt);
+$("stop").addEventListener("click", halt);
+$("speed").addEventListener("input", () => {
+  $("percent").value = "%" + $("speed").value;
+  if (direction !== "S") enqueue(direction);
+});
+const keys = {w:"F",ArrowUp:"F",s:"B",ArrowDown:"B",a:"L",ArrowLeft:"L",d:"R",ArrowRight:"R"};
+window.addEventListener("keydown", e => {
+  if (!characteristic || e.repeat || e.target instanceof HTMLInputElement) return;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (key === " ") { e.preventDefault(); halt(); return; }
+  const cmd = keys[key];
+  if (!cmd || activePointer !== null) return;
+  e.preventDefault();
+  activeKey = key;
+  move(cmd);
+});
+window.addEventListener("keyup", e => {
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (activeKey === key) { e.preventDefault(); halt(); }
+});
+window.addEventListener("blur", halt);
+document.addEventListener("visibilitychange", () => { if (document.hidden) halt(); });
+window.addEventListener("pagehide", () => { halt(); if (device?.gatt?.connected) device.gatt.disconnect(); });
+setInterval(() => { if (direction !== "S") enqueue(direction); }, 130);
+
+if (!navigator.bluetooth || !window.isSecureContext) {
+  message("Web Bluetooth kullanılamıyor. Sayfayı Android Chrome veya Windows Chrome/Edge üzerinde HTTPS ile aç.", true);
+}
+</script>
+</body>
+</html>
